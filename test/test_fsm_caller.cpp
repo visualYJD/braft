@@ -140,7 +140,8 @@ TEST_F(FSMCallerTest, sanity) {
         c.join();
         ASSERT_TRUE(c.status().ok()) << c.status();
     }
-    ASSERT_EQ(0, caller.on_committed(N));
+    ASSERT_EQ(0, caller.on_committed(N, 1, caller.reserve_commit_ticket(),
+                                     braft::commit_trace_now_ns()));
     ASSERT_EQ(0, caller.shutdown());
     fsm.join();
     ASSERT_EQ(fsm._expected_next, N);

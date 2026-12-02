@@ -255,6 +255,28 @@ bool Iterator::valid() const {
 
 int64_t Iterator::index() const { return _impl->index(); }
 
+int64_t Iterator::commit_time_ns() const { return _impl->commit_time_ns(); }
+
+int64_t Iterator::enqueue_time_ns() const { return _impl->enqueue_time_ns(); }
+
+int64_t Iterator::dequeue_time_ns() const { return _impl->dequeue_time_ns(); }
+
+int64_t Iterator::pre_apply_time_ns() const {
+    return _impl->pre_apply_time_ns();
+}
+
+int64_t Iterator::batch_first_index() const {
+    return _impl->batch_first_index();
+}
+
+int64_t Iterator::batch_last_index() const {
+    return _impl->batch_last_index();
+}
+
+int64_t Iterator::merged_commit_count() const {
+    return _impl->merged_commit_count();
+}
+
 int64_t Iterator::term() const { return _impl->entry()->id.term; }
 
 const butil::IOBuf& Iterator::data() const {

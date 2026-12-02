@@ -88,10 +88,24 @@ int BallotBox::commit_at(
     }
    
     _pending_index = last_committed_index + 1;
+    // Range this call commits, for the commit trace: everything above the
+    // previous commit index, which also covers entries from an earlier term
+    // that a new leader commits along with its first own entry.
+    const int64_t first_committed_index =
+            _last_committed_index.load(butil::memory_order_relaxed) + 1;
     _last_committed_index.store(last_committed_index, butil::memory_order_relaxed);
+    // The trace ticket is taken here, under the mutex, so that the trace
+    // records come out in the order the commit index advanced; the clock is
+    // read after the unlock on purpose, so that tracing adds as little as
+    // possible to the critical section the FIXME above complains about.
+    const uint64_t commit_ticket = _waiter->reserve_commit_ticket();
     lck.unlock();
+    // Tc of the commit trace: the quorum was seen and the index raised a few
+    // lines up.
+    const int64_t commit_time_ns = commit_trace_now_ns();
     // The order doesn't matter
-    _waiter->on_committed(last_committed_index);
+    _waiter->on_committed(last_committed_index, first_committed_index,
+                          commit_ticket, commit_time_ns);
     return 0;
 }
 
@@ -148,9 +162,16 @@ int BallotBox::set_last_committed_index(int64_t last_committed_index) {
         return EINVAL;
     }
     if (last_committed_index > _last_committed_index.load(butil::memory_order_relaxed)) {
+        const int64_t first_committed_index =
+                _last_committed_index.load(butil::memory_order_relaxed) + 1;
         _last_committed_index.store(last_committed_index, butil::memory_order_relaxed);
+        const uint64_t commit_ticket = _waiter->reserve_commit_ticket();
         lck.unlock();
-        _waiter->on_committed(last_committed_index);
+        // Follower side of the same trace: Tc is when this node learned the
+        // new commit index from the leader, not when the quorum formed.
+        const int64_t commit_time_ns = commit_trace_now_ns();
+        _waiter->on_committed(last_committed_index, first_committed_index,
+                              commit_ticket, commit_time_ns);
     }
     return 0;
 }

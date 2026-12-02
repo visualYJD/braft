@@ -178,6 +178,59 @@ public:
     // If |st| is not NULL, it should describe the detail of the error.
     void set_error_and_rollback(size_t ntail = 1, const butil::Status* st = NULL);
 
+    // Commit-trace stamps of the current task: wall-clock nanoseconds
+    // (CLOCK_REALTIME, what std::chrono::system_clock::now() reports), so a
+    // StateMachine that stamps its own requests with the system clock can
+    // subtract them directly and split its commit-to-apply latency without
+    // reaching into braft. Each one marks a point on the way here:
+    //
+    //   commit_time_ns()    the BallotBox raised the commit index over this
+    //                       task's index: a quorum was reached on the leader,
+    //                       or the follower learned the index from the leader.
+    //   enqueue_time_ns()   the COMMITTED notification for that index was
+    //                       about to be pushed into the FSMCaller execution
+    //                       queue (the push itself counts towards the next
+    //                       stamp, see FSMCaller::on_committed).
+    //   dequeue_time_ns()   the FSM bthread picked the batch containing this
+    //                       task off that queue.
+    //   pre_apply_time_ns() FSMCaller was about to call on_apply() with the
+    //                       iterator this task is reached through.
+    //
+    // All tasks of one on_apply() share dequeue_time_ns() and
+    // pre_apply_time_ns(); the first two are per task, since a batch usually
+    // merges several notifications. Any of them is 0 when unknown: tracing
+    // is off (FLAGS_raft_enable_commit_trace) or was off when the stamp
+    // would have been taken, or the record for this task had been evicted or
+    // dropped, or not made yet, by the time the batch was fetched (see the
+    // raft_commit_trace_miss bvar). Never mix them with
+    // butil::cpuwide_time_ns(), which counts TSC ticks since boot.
+    int64_t commit_time_ns() const;
+    int64_t enqueue_time_ns() const;
+    int64_t dequeue_time_ns() const;
+    int64_t pre_apply_time_ns() const;
+
+    // Shape of the batch this task arrived in. FSMCaller hands the whole
+    // range [batch_first_index(), batch_last_index()] to one on_apply(), and
+    // merged_commit_count() is how many COMMITTED notifications the execution
+    // queue had waiting when the FSM bthread picked that batch up.
+    //
+    // A StateMachine that applies the tasks of an on_apply() one after another
+    // can read index() - batch_first_index() as the number of tasks of this
+    // batch it has already applied, i.e. how long this one was held up behind
+    // its batch mates, and batch_last_index() - batch_first_index() + 1 as the
+    // batch size. The two counts answer different questions: a large range
+    // with merged_commit_count() == 1 means a single quorum advanced the
+    // commit index over many entries at once, while a large
+    // merged_commit_count() means notifications piled up in the queue because
+    // the FSM bthread was not running.
+    //
+    // Unlike the four stamps above, these never read 0 for lack of a record
+    // and do not depend on FLAGS_raft_enable_commit_trace: they come from the
+    // iteration itself.
+    int64_t batch_first_index() const;
+    int64_t batch_last_index() const;
+    int64_t merged_commit_count() const;
+
 private:
 friend class FSMCaller;
     Iterator(IteratorImpl* impl) : _impl(impl) {}

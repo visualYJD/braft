@@ -41,7 +41,10 @@ protected:
 
 class MockFSMCaller : public braft::FSMCaller {
 protected:
-    BRAFT_MOCK int on_committed(int64_t /*committed_index*/) { return 0; }
+    BRAFT_MOCK int on_committed(int64_t /*committed_index*/,
+                                int64_t /*first_committed_index*/,
+                                uint64_t /*commit_ticket*/,
+                                int64_t /*commit_time_ns*/) { return 0; }
     BRAFT_MOCK int on_snapshot_load(LoadSnapshotClosure* done) {
         _snapshot_load_times.fetch_add(1);
         braft::run_closure_in_bthread(done);

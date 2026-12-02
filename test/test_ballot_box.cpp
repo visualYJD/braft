@@ -80,7 +80,10 @@ TEST_F(BallotBoxTest, benchmark_vector_set) {
 class DummyCaller : public braft::FSMCaller {
 public:
     DummyCaller() : _committed_index(0) {}
-    virtual int on_committed(int64_t committed_index) { 
+    virtual int on_committed(int64_t committed_index,
+                             int64_t /*first_committed_index*/,
+                             uint64_t /*commit_ticket*/,
+                             int64_t /*commit_time_ns*/) { 
         _committed_index = committed_index; 
         return 0;
     }
