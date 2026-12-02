@@ -18,11 +18,21 @@
 
 #include <brpc/channel.h>          // brpc::Channel
 #include <brpc/controller.h>       // brpc::Controller
+#include <gflags/gflags.h>
 #include "braft/cli.pb.h"                // CliService_Stub
 #include "braft/util.h"
 
 namespace braft {
+
+DECLARE_bool(raft_use_rdma);
+
 namespace cli {
+
+static brpc::ChannelOptions make_cli_channel_options() {
+    brpc::ChannelOptions options;
+    options.socket_mode = FLAGS_raft_use_rdma ? brpc::SOCKET_MODE_RDMA : brpc::SOCKET_MODE_TCP;
+    return options;
+}
 
 static butil::Status get_leader(const GroupId& group_id, const Configuration& conf,
                         PeerId* leader_id) {
@@ -35,7 +45,8 @@ static butil::Status get_leader(const GroupId& group_id, const Configuration& co
     for (Configuration::const_iterator
             iter = conf.begin(); iter != conf.end(); ++iter) {
         brpc::Channel channel;
-        if (channel.Init(iter->addr, NULL) != 0) {
+        brpc::ChannelOptions channel_opt = make_cli_channel_options();
+        if (channel.Init(iter->addr, &channel_opt) != 0) {
             return butil::Status(-1, "Fail to init channel to %s",
                                      iter->to_string().c_str());
         }
@@ -73,7 +84,8 @@ butil::Status add_peer(const GroupId& group_id, const Configuration& conf,
     butil::Status st = get_leader(group_id, conf, &leader_id);
     BRAFT_RETURN_IF(!st.ok(), st);
     brpc::Channel channel;
-    if (channel.Init(leader_id.addr, NULL) != 0) {
+    brpc::ChannelOptions channel_opt = make_cli_channel_options();
+    if (channel.Init(leader_id.addr, &channel_opt) != 0) {
         return butil::Status(-1, "Fail to init channel to %s",
                                 leader_id.to_string().c_str());
     }
@@ -111,7 +123,8 @@ butil::Status remove_peer(const GroupId& group_id, const Configuration& conf,
     butil::Status st = get_leader(group_id, conf, &leader_id);
     BRAFT_RETURN_IF(!st.ok(), st);
     brpc::Channel channel;
-    if (channel.Init(leader_id.addr, NULL) != 0) {
+    brpc::ChannelOptions channel_opt = make_cli_channel_options();
+    if (channel.Init(leader_id.addr, &channel_opt) != 0) {
         return butil::Status(-1, "Fail to init channel to %s",
                                 leader_id.to_string().c_str());
     }
@@ -150,7 +163,8 @@ butil::Status reset_peer(const GroupId& group_id, const PeerId& peer_id,
         return butil::Status(EINVAL, "new_conf is empty");
     }
     brpc::Channel channel;
-    if (channel.Init(peer_id.addr, NULL) != 0) {
+    brpc::ChannelOptions channel_opt = make_cli_channel_options();
+    if (channel.Init(peer_id.addr, &channel_opt) != 0) {
         return butil::Status(-1, "Fail to init channel to %s",
                                 peer_id.to_string().c_str());
     }
@@ -176,7 +190,8 @@ butil::Status reset_peer(const GroupId& group_id, const PeerId& peer_id,
 butil::Status snapshot(const GroupId& group_id, const PeerId& peer_id,
                       const CliOptions& options) {
     brpc::Channel channel;
-    if (channel.Init(peer_id.addr, NULL) != 0) {
+    brpc::ChannelOptions channel_opt = make_cli_channel_options();
+    if (channel.Init(peer_id.addr, &channel_opt) != 0) {
         return butil::Status(-1, "Fail to init channel to %s",
                                 peer_id.to_string().c_str());
     }
@@ -204,7 +219,8 @@ butil::Status change_peers(const GroupId& group_id, const Configuration& conf,
     LOG(INFO) << "conf=" << conf << " leader=" << leader_id
               << " new_peers=" << new_peers;
     brpc::Channel channel;
-    if (channel.Init(leader_id.addr, NULL) != 0) {
+    brpc::ChannelOptions channel_opt = make_cli_channel_options();
+    if (channel.Init(leader_id.addr, &channel_opt) != 0) {
         return butil::Status(-1, "Fail to init channel to %s",
                                 leader_id.to_string().c_str());
     }
@@ -250,7 +266,8 @@ butil::Status transfer_leader(const GroupId& group_id, const Configuration& conf
         return butil::Status::OK();
     }
     brpc::Channel channel;
-    if (channel.Init(leader_id.addr, NULL) != 0) {
+    brpc::ChannelOptions channel_opt = make_cli_channel_options();
+    if (channel.Init(leader_id.addr, &channel_opt) != 0) {
         return butil::Status(-1, "Fail to init channel to %s",
                                 leader_id.to_string().c_str());
     }

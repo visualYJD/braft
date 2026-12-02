@@ -66,6 +66,7 @@ DECLARE_int64(raft_append_entry_high_lat_us);
 DECLARE_bool(raft_trace_append_entry_latency);
 
 DECLARE_int32(raft_rpc_channel_connect_timeout_ms);
+DECLARE_bool(raft_use_rdma);
 
 DEFINE_int32(heartbeat_queue_timer_ms, 100, "heartbeat queue timer in ms");
 DEFINE_int32(heartbeat_default_timeout_ms, 1000, "heartbeat default timeout in ms");
@@ -134,6 +135,7 @@ int Replicator::start(const ReplicatorOptions& options, ReplicatorId *id) {
     brpc::ChannelOptions channel_opt;
     channel_opt.connect_timeout_ms = FLAGS_raft_rpc_channel_connect_timeout_ms;
     channel_opt.timeout_ms = -1; // We don't need RPC timeout
+    channel_opt.socket_mode = FLAGS_raft_use_rdma ? brpc::SOCKET_MODE_RDMA : brpc::SOCKET_MODE_TCP;
     if (r->_sending_channel.Init(options.peer_id.addr, &channel_opt) != 0) {
         LOG(ERROR) << "Fail to init sending channel"
                    << ", group " << options.group_id;
@@ -1732,6 +1734,7 @@ void HeartbeatQueue::start_heartbeat_timer(void* arg) {
                     brpc::ChannelOptions channel_opt;
                     channel_opt.connect_timeout_ms = FLAGS_raft_rpc_channel_connect_timeout_ms;
                     channel_opt.timeout_ms = -1; // We don't need RPC timeout
+                    channel_opt.socket_mode = FLAGS_raft_use_rdma ? brpc::SOCKET_MODE_RDMA : brpc::SOCKET_MODE_TCP;
 
                     channel = new brpc::Channel();
                     if (channel == nullptr) {

@@ -25,6 +25,9 @@
 #include "braft/cli.pb.h"
 
 namespace braft {
+
+DECLARE_bool(raft_use_rdma);
+
 namespace rtb {
 
 DEFINE_int32(initial_route_table_cap, 128, "Initial capacity of RouteTable");
@@ -174,7 +177,9 @@ butil::Status refresh_leader(const GroupId& group, int timeout_ms) {
     for (Configuration::const_iterator
             iter = conf.begin(); iter != conf.end(); ++iter) {
         brpc::Channel channel;
-        if (channel.Init(iter->addr, NULL) != 0) {
+        brpc::ChannelOptions channel_opt;
+        channel_opt.socket_mode = FLAGS_raft_use_rdma ? brpc::SOCKET_MODE_RDMA : brpc::SOCKET_MODE_TCP;
+        if (channel.Init(iter->addr, &channel_opt) != 0) {
             if (error.ok()) {
                 error.set_error(-1, "Fail to init channel to %s",
                                     iter->to_string().c_str());

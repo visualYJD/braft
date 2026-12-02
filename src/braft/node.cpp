@@ -66,6 +66,9 @@ DEFINE_int32(raft_rpc_channel_connect_timeout_ms, 200,
              "Timeout in milliseconds for establishing connections of RPCs");
 BRPC_VALIDATE_GFLAG(raft_rpc_channel_connect_timeout_ms, brpc::PositiveInteger);
 
+DEFINE_bool(raft_use_rdma, false,
+            "Use RDMA transport for raft RPC channels");
+
 DECLARE_bool(raft_enable_leader_lease);
 
 DEFINE_bool(raft_enable_witness_to_leader, false, 
@@ -1699,6 +1702,7 @@ void NodeImpl::pre_vote(std::unique_lock<raft_mutex_t>* lck, bool triggered) {
         options.connection_type = brpc::CONNECTION_TYPE_SINGLE;
         options.max_retry = 0;
         options.connect_timeout_ms = FLAGS_raft_rpc_channel_connect_timeout_ms;
+        options.socket_mode = FLAGS_raft_use_rdma ? brpc::SOCKET_MODE_RDMA : brpc::SOCKET_MODE_TCP;
         brpc::Channel channel;
         if (0 != channel.Init(iter->addr, &options)) {
             LOG(WARNING) << "node " << _group_id << ":" << _server_id
@@ -1805,6 +1809,7 @@ void NodeImpl::request_peers_to_vote(const std::set<PeerId>& peers,
         options.connection_type = brpc::CONNECTION_TYPE_SINGLE;
         options.connect_timeout_ms = FLAGS_raft_rpc_channel_connect_timeout_ms;
         options.max_retry = 0;
+        options.socket_mode = FLAGS_raft_use_rdma ? brpc::SOCKET_MODE_RDMA : brpc::SOCKET_MODE_TCP;
         brpc::Channel channel;
         if (0 != channel.Init(iter->addr, &options)) {
             LOG(WARNING) << "node " << _group_id << ":" << _server_id
