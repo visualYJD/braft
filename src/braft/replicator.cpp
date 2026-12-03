@@ -148,6 +148,8 @@ int Replicator::start(const ReplicatorOptions& options, ReplicatorId *id) {
     options.node->AddRef();
     options.replicator_status->AddRef();
     r->_options = options;
+    r->_server_id_str = options.server_id.to_string();
+    r->_peer_id_str = options.peer_id.to_string();
     r->_next_index = r->_options.log_manager->last_log_index() + 1;
     if (bthread_id_create(&r->_id, r, _on_error) != 0) {
         LOG(ERROR) << "Fail to create bthread_id"
@@ -311,15 +313,12 @@ void Replicator::_on_heartbeat_returned(
         return;
     }
 
-    std::stringstream ss;
-    ss << "node " << r->_options.group_id << ":" << r->_options.server_id 
-       << " received HeartbeatResponse from "
-       << r->_options.peer_id << " prev_log_index " << request->prev_log_index()
-       << " prev_log_term " << request->prev_log_term();
-               
     if (cntl->Failed()) {
-        ss << " fail, sleep.";
-        BRAFT_VLOG << ss.str();
+        BRAFT_VLOG << "node " << r->_options.group_id << ":" << r->_options.server_id
+                   << " received HeartbeatResponse from " << r->_options.peer_id
+                   << " prev_log_index " << request->prev_log_index()
+                   << " prev_log_term " << request->prev_log_term()
+                   << " fail, sleep.";
 
         // TODO: Should it be VLOG?
         LOG_IF(WARNING, (r->_consecutive_error_times++) % 10 == 0)
@@ -333,9 +332,12 @@ void Replicator::_on_heartbeat_returned(
     }
     r->_consecutive_error_times = 0;
     if (response->term() > r->_options.term) {
-        ss << " fail, greater term " << response->term()
-           << " expect term " << r->_options.term;
-        BRAFT_VLOG << ss.str();
+        BRAFT_VLOG << "node " << r->_options.group_id << ":" << r->_options.server_id
+                   << " received HeartbeatResponse from " << r->_options.peer_id
+                   << " prev_log_index " << request->prev_log_index()
+                   << " prev_log_term " << request->prev_log_term()
+                   << " fail, greater term " << response->term()
+                   << " expect term " << r->_options.term;
 
         NodeImpl *node_impl = r->_options.node;
         // Acquire a reference of Node here in case that Node is detroyed
@@ -346,7 +348,7 @@ void Replicator::_on_heartbeat_returned(
                   << ", group " << r->_options.group_id;
         butil::Status status;
         status.set_error(EHIGHERTERMRESPONSE, "Leader receives higher term "
-                "heartbeat_response from peer:%s", r->_options.peer_id.to_string().c_str());
+                "heartbeat_response from peer:%s", r->_peer_id_str.c_str());
         r->_destroy();
         node_impl->increase_term_to(response->term(), status);
         node_impl->Release();
@@ -354,7 +356,11 @@ void Replicator::_on_heartbeat_returned(
     }
 
     bool readonly = response->has_readonly() && response->readonly();
-    BRAFT_VLOG << ss.str() << " readonly " << readonly;
+    BRAFT_VLOG << "node " << r->_options.group_id << ":" << r->_options.server_id
+               << " received HeartbeatResponse from " << r->_options.peer_id
+               << " prev_log_index " << request->prev_log_index()
+               << " prev_log_term " << request->prev_log_term()
+               << " readonly " << readonly;
     r->_update_last_rpc_send_timestamp(rpc_send_time);
     r->_start_heartbeat_timer(start_time_us);
     NodeImpl* node_impl = NULL;
@@ -390,12 +396,6 @@ void Replicator::_on_rpc_returned(ReplicatorId id, brpc::Controller* cntl,
         return;
     }
 
-    std::stringstream ss;
-    ss << "node " << r->_options.group_id << ":" << r->_options.server_id 
-       << " received AppendEntriesResponse from "
-       << r->_options.peer_id << " prev_log_index " << request->prev_log_index()
-       << " prev_log_term " << request->prev_log_term() << " count " << request->entries_size();
-
     bool valid_rpc = false;
     int64_t rpc_first_index = request->prev_log_index() + 1;
     int64_t min_flying_index = r->_min_flying_index();
@@ -411,15 +411,23 @@ void Replicator::_on_rpc_returned(ReplicatorId id, brpc::Controller* cntl,
         }
     }
     if (!valid_rpc) {
-        ss << " ignore invalid rpc";
-        BRAFT_VLOG << ss.str();
+        BRAFT_VLOG << "node " << r->_options.group_id << ":" << r->_options.server_id
+                   << " received AppendEntriesResponse from " << r->_options.peer_id
+                   << " prev_log_index " << request->prev_log_index()
+                   << " prev_log_term " << request->prev_log_term()
+                   << " count " << request->entries_size()
+                   << " ignore invalid rpc";
         CHECK_EQ(0, bthread_id_unlock(r->_id)) << "Fail to unlock " << r->_id;
         return;
     }
 
     if (cntl->Failed()) {
-        ss << " fail, sleep.";
-        BRAFT_VLOG << ss.str();
+        BRAFT_VLOG << "node " << r->_options.group_id << ":" << r->_options.server_id
+                   << " received AppendEntriesResponse from " << r->_options.peer_id
+                   << " prev_log_index " << request->prev_log_index()
+                   << " prev_log_term " << request->prev_log_term()
+                   << " count " << request->entries_size()
+                   << " fail, sleep.";
 
         // TODO: Should it be VLOG?
         LOG_IF(WARNING, (r->_consecutive_error_times++) % 10 == 0)
@@ -448,16 +456,20 @@ void Replicator::_on_rpc_returned(ReplicatorId id, brpc::Controller* cntl,
             r->_notify_on_caught_up(EPERM, true);
             butil::Status status;
             status.set_error(EHIGHERTERMRESPONSE, "Leader receives higher term "
-                    "%s from peer:%s", response->GetTypeName().c_str(), r->_options.peer_id.to_string().c_str());
+                    "%s from peer:%s", response->GetTypeName().c_str(), r->_peer_id_str.c_str());
             r->_destroy();
             node_impl->increase_term_to(response->term(), status);
             node_impl->Release();
             return;
         }
-        ss << " fail, find next_index remote last_log_index " << response->last_log_index()
-           << " local next_index " << r->_next_index 
-           << " rpc prev_log_index " << request->prev_log_index();
-        BRAFT_VLOG << ss.str();
+        BRAFT_VLOG << "node " << r->_options.group_id << ":" << r->_options.server_id
+                   << " received AppendEntriesResponse from " << r->_options.peer_id
+                   << " prev_log_index " << request->prev_log_index()
+                   << " prev_log_term " << request->prev_log_term()
+                   << " count " << request->entries_size()
+                   << " fail, find next_index remote last_log_index " << response->last_log_index()
+                   << " local next_index " << r->_next_index
+                   << " rpc prev_log_index " << request->prev_log_index();
         r->_update_last_rpc_send_timestamp(rpc_send_time);
         // prev_log_index and prev_log_term doesn't match
         r->_reset_next_index();
@@ -486,8 +498,12 @@ void Replicator::_on_rpc_returned(ReplicatorId id, brpc::Controller* cntl,
         return;
     }
 
-    ss << " success";
-    BRAFT_VLOG << ss.str();
+    BRAFT_VLOG << "node " << r->_options.group_id << ":" << r->_options.server_id
+               << " received AppendEntriesResponse from " << r->_options.peer_id
+               << " prev_log_index " << request->prev_log_index()
+               << " prev_log_term " << request->prev_log_term()
+               << " count " << request->entries_size()
+               << " success";
     
     if (response->term() != r->_options.term) {
         LOG(ERROR) << "Group " << r->_options.group_id
@@ -565,8 +581,8 @@ int Replicator::_fill_common_fields(AppendEntriesRequest* request,
     }
     request->set_term(_options.term);
     request->set_group_id(_options.group_id);
-    request->set_server_id(_options.server_id.to_string());
-    request->set_peer_id(_options.peer_id.to_string());
+    request->set_server_id(_server_id_str);
+    request->set_peer_id(_peer_id_str);
     request->set_prev_log_index(prev_log_index);
     request->set_prev_log_term(prev_log_term);
     request->set_committed_index(_options.ballot_box->last_committed_index());

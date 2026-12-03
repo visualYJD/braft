@@ -492,6 +492,8 @@ private:
     State _state;
     int64_t _current_term;
     PeerId _leader_id;
+    std::string _cached_ae_server_id_str;
+    PeerId _cached_ae_server_id;
     PeerId _voted_id;
     VoteBallotCtx _vote_ctx; // candidate vote ctx
     VoteBallotCtx _pre_vote_ctx; // prevote ctx

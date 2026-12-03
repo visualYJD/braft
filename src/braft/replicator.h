@@ -265,6 +265,8 @@ private:
     bool _is_waiter_canceled;
     bthread_id_t _id;
     ReplicatorOptions _options;
+    std::string _server_id_str;
+    std::string _peer_id_str;
     bthread_timer_t _heartbeat_timer;
     SnapshotReader* _reader;
     CatchupClosure *_catchup_closure;

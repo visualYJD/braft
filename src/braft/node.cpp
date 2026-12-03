@@ -2397,19 +2397,25 @@ private:
         // It's safe to release lck as we know everything is ok at this point.
         lck.unlock();
 
-        // DON'T touch _node any more
+        // DON'T touch _node->_current_term without lock any more
         _response->set_success(true);
         _response->set_term(_term);
 
+        const int64_t req_prev_log_index = _request->prev_log_index();
+        const int req_entries_size = _request->entries_size();
         const int64_t committed_index =
                 std::min(_request->committed_index(),
                          // ^^^ committed_index is likely less than the
                          // last_log_index
-                         _request->prev_log_index() + _request->entries_size()
+                         req_prev_log_index + req_entries_size
                          // ^^^ The logs after the appended entries are
                          // untrustable so we can't commit them even if their
                          // indexes are less than request->committed_index()
                         );
+        // Send AppendEntriesResponse on the wire immediately after WAL durability
+        // so Follower's async BallotBox/FSMCaller wakeup overlaps with wire RTT.
+        done_guard.reset(NULL);
+
         //_ballot_box is thread safe and tolerates disorder.
         _node->_ballot_box->set_last_committed_index(committed_index);
         int64_t now = butil::cpuwide_time_us();
@@ -2420,8 +2426,8 @@ private:
                          << FLAGS_raft_append_entry_high_lat_us
                          << metric
                          << " node " << _node->node_id()
-                         << " log_index [" << _request->prev_log_index() + 1 
-                         << ", " << _request->prev_log_index() + _request->entries_size() - 1
+                         << " log_index [" << req_prev_log_index + 1 
+                         << ", " << req_prev_log_index + req_entries_size - 1
                          << "]";
         }
     }
@@ -2466,7 +2472,9 @@ void NodeImpl::handle_append_entries_request(brpc::Controller* cntl,
     }
 
     PeerId server_id;
-    if (0 != server_id.parse(request->server_id())) {
+    if (!request->server_id().empty() && request->server_id() == _cached_ae_server_id_str) {
+        server_id = _cached_ae_server_id;
+    } else if (0 != server_id.parse(request->server_id())) {
         lck.unlock();
         LOG(WARNING) << "node " << _group_id << ":" << _server_id
                      << " received AppendEntries from " << request->server_id()
@@ -2480,6 +2488,9 @@ void NodeImpl::handle_append_entries_request(brpc::Controller* cntl,
                 << " mutex: " << (mutex_time - braft_latency_start) << " ms"
                 << " id: " << this->node_id().to_string())
         return;
+    } else {
+        _cached_ae_server_id_str = request->server_id();
+        _cached_ae_server_id = server_id;
     }
 
     // check stale term
